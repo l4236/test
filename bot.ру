@@ -1,0 +1,97 @@
+
+import os
+import asyncio
+import time
+
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    CallbackQueryHandler,
+    ContextTypes,
+)
+
+TOKEN = os.getenv("BOT_TOKEN")
+
+tests = {}
+
+def keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("▶️ СТАРТ", callback_data="start"),
+            InlineKeyboardButton("⏹ СТОП", callback_data="stop")
+        ]
+    ])
+
+
+async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "⚡ TURBO TEST\nВыбери действие:",
+        reply_markup=keyboard()
+    )
+
+
+async def turbo_test(chat_id, bot):
+    count = 0
+    start_time = time.monotonic()
+    stop_event = asyncio.Event()
+    tests[chat_id] = stop_event
+
+    try:
+        while not stop_event.is_set():
+            # 400 виртуальных событий за один секундный интервал
+            await asyncio.sleep(1)
+            if stop_event.is_set():
+                break
+
+            count += 400
+            elapsed = time.monotonic() - start_time
+
+            await bot.send_message(
+                chat_id,
+                f"⚡ TURBO TEST\n"
+                f"Виртуальных сообщений: {count:,}\n"
+                f"Скорость симуляции: 400/сек\n"
+                f"Время: {elapsed:.1f} сек"
+            )
+
+    finally:
+        tests.pop(chat_id, None)
+
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+
+    chat_id = query.message.chat_id
+
+    if query.data == "start":
+        if chat_id in tests:
+            await query.message.reply_text("Тест уже запущен!")
+            return
+
+        asyncio.create_task(turbo_test(chat_id, context.bot))
+        await query.message.reply_text("🚀 TURBO TEST запущен!")
+
+    elif query.data == "stop":
+        event = tests.get(chat_id)
+
+        if event:
+            event.set()
+            await query.message.reply_text("⏹ Останавливаю тест!")
+        else:
+            await query.message.reply_text("Тест не запущен.")
+
+
+def main():
+    if not TOKEN:
+        raise RuntimeError("Не задан BOT_TOKEN")
+
+    app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start_command))
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
